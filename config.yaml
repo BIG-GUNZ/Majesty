@@ -1,0 +1,54 @@
+# PAPER TRADING ONLY: no real money is ever used.
+# Each market has its own costs, risk and strategy (see instruments below).
+starting_cash: 500
+fee_bps: 10
+slippage_bps: 5
+poll_seconds: 300        # 1-hour bars, so checking every 5 minutes is plenty
+state_file: state.json
+trades_file: trades.csv
+
+risk:                    # account-wide safety limits (apply to everything)
+  risk_per_trade: 0.01
+  stop_loss_pct: 0.02
+  take_profit_pct: 0.04
+  max_position_pct: 0.25
+  max_daily_loss: 0.03   # pause new trades for the day after -3%
+  max_drawdown: 0.15     # kill switch: close everything and halt at -15% from peak
+  allow_short: false
+
+strategy: {name: sma_cross, params: {fast: 20, slow: 50}}   # fallback only
+
+instruments:
+  # CRYPTO: trends hard and often, so a breakout (trend-following) strategy. Wider stops.
+  - {market: crypto, source: ccxt, exchange: kraken, symbol: "BTC/USD", timeframe: 1h, fee_bps: 30, slippage_bps: 8,
+     strategy: {name: breakout, params: {lookback: 48}},
+     risk: {stop_loss_pct: 0.03, take_profit_pct: 0.06, max_position_pct: 0.15, allow_short: false}}
+  - {market: crypto, source: ccxt, exchange: kraken, symbol: "ETH/USD", timeframe: 1h, fee_bps: 30, slippage_bps: 8,
+     strategy: {name: breakout, params: {lookback: 48}},
+     risk: {stop_loss_pct: 0.03, take_profit_pct: 0.06, max_position_pct: 0.15, allow_short: false}}
+  - {market: crypto, source: ccxt, exchange: kraken, symbol: "SOL/USD", timeframe: 1h, fee_bps: 30, slippage_bps: 8,
+     strategy: {name: breakout, params: {lookback: 48}},
+     risk: {stop_loss_pct: 0.03, take_profit_pct: 0.06, max_position_pct: 0.15, allow_short: false}}
+  # FOREX: majors often range, so RSI mean-reversion. Tiny costs (spread), tight stops, no leverage.
+  - {market: forex, source: yfinance, symbol: "EURUSD=X", timeframe: 1h, fee_bps: 2, slippage_bps: 1,
+     strategy: {name: rsi_reversion, params: {period: 14, oversold: 25, overbought: 75}},
+     risk: {stop_loss_pct: 0.004, take_profit_pct: 0.008, max_position_pct: 0.25, allow_short: true}}
+  - {market: forex, source: yfinance, symbol: "GBPUSD=X", timeframe: 1h, fee_bps: 2, slippage_bps: 1,
+     strategy: {name: rsi_reversion, params: {period: 14, oversold: 25, overbought: 75}},
+     risk: {stop_loss_pct: 0.004, take_profit_pct: 0.008, max_position_pct: 0.25, allow_short: true}}
+  - {market: forex, source: yfinance, symbol: "USDJPY=X", timeframe: 1h, fee_bps: 2, slippage_bps: 1,
+     strategy: {name: rsi_reversion, params: {period: 14, oversold: 25, overbought: 75}},
+     risk: {stop_loss_pct: 0.004, take_profit_pct: 0.008, max_position_pct: 0.25, allow_short: true}}
+
+# STRATEGY ARENA: every contender trades all markets in its own paper account.
+# Run:  python main.py arena        (live paper)   |   python main.py arena-backtest
+arena:
+  min_trades: 20          # a strategy can't be crowned before this many trades
+  state_file: arena_state.json
+  contenders:
+    - {name: sma_cross, params: {fast: 10, slow: 30}}
+    - {name: sma_cross, params: {fast: 20, slow: 50}}
+    - {name: breakout, params: {lookback: 24}}
+    - {name: breakout, params: {lookback: 48}}
+    - {name: rsi_reversion, params: {period: 14, oversold: 25, overbought: 75}}
+    - {name: rsi_reversion, params: {period: 14, oversold: 30, overbought: 70}}

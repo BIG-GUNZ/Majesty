@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Majesty: Live Paper Trading</title>
+<style>
+:root{--bg:#04050a;--p1:#0a0d16;--p2:#0f1320;--line:#1c2234;--ink:#e8ecf6;--mute:#8791aa;--gain:#2fd3a4;--loss:#ff5d73;--vio:#8b7cff;--gold:#e3b95a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg) radial-gradient(1px 1px at 12% 18%,#fff8 50%,transparent),radial-gradient(1px 1px at 78% 8%,#fff6 50%,transparent),radial-gradient(1.5px 1.5px at 40% 72%,#fff5 50%,transparent),radial-gradient(1px 1px at 90% 60%,#fff6 50%,transparent);background-attachment:fixed}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.logo{font:700 1.5rem Georgia,serif;letter-spacing:.04em;color:var(--gold)}
+.badge{border:1px solid var(--gold);color:var(--gold);padding:3px 9px;border-radius:4px;font-size:.82rem}
+.sp{flex:1}.m{color:var(--mute)}.g{color:var(--gain)}.r{color:var(--loss)}
+.tape{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);background:var(--p1)}
+.tape button{flex:0 0 auto;background:none;border:0;border-right:1px solid var(--line);padding:8px 16px;cursor:pointer;text-align:left;min-width:130px;color:var(--ink);font:inherit}
+.tape b{display:block;font-size:.85rem;color:var(--mute);font-weight:600}
+main{padding:14px 16px 40px;max-width:1280px;margin:0 auto}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--p1);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
+h2{font:700 1.05rem Georgia,serif;margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+canvas{width:100%;height:340px;display:block;cursor:crosshair}
+#ro{font-size:.82rem;color:var(--mute);min-height:1.3em}
+.big{font:700 2rem/1.1 Georgia,serif}
+label{display:block;font-size:.82rem;color:var(--mute);margin-top:10px}
+select{width:100%;background:var(--p2);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:7px;font:inherit}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:480px;font-size:.88rem}
+th,td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:600}.n{text-align:right}
+tr[data-a]{cursor:pointer}tr[data-a]:hover,tr.sel{background:#8b7cff1a}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-bottom:10px}
+.stats div{border-left:3px solid var(--line);padding-left:10px}.stats b{display:block;font-size:.95rem;word-break:break-all}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+:focus-visible{outline:2px solid var(--vio);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><span class="logo">Majesty</span><span class="badge">Paper money · real market prices</span><span class="sp"></span><span id="upd" class="m">Connecting…</span></header>
+<div class="tape" id="tape"></div>
+<main><div class="grid"><div>
+<div class="panel"><div class="row"><h2 id="ct" style="margin:0"></h2><span class="m">1-hour candles</span></div><canvas id="cv" aria-label="Candlestick chart"></canvas><div id="ro"></div></div>
+<div class="panel"><h2>Open positions</h2><div class="wrap" id="pos"></div></div>
+<div class="panel"><h2>Recent trades</h2><div class="wrap" id="trd"></div></div>
+</div><aside>
+<div class="panel"><div class="m">Account value</div><div class="big" id="eq">–</div><div id="ret" class="m"></div>
+<svg id="spark" viewBox="0 0 300 60" style="width:100%;margin-top:8px"></svg>
+<label for="acct">Strategy account</label><select id="acct"></select><div class="m" id="cash" style="margin-top:6px"></div></div>
+<div class="panel"><h2>Strategy lab</h2><div id="lab"></div></div>
+<div class="panel"><h2>Data feeds</h2><div id="feeds"></div></div>
+</aside></div></main>
+<script>
+const $=i=>document.getElementById(i),G="#2fd3a4",R="#ff5d73";
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const usd=n=>Number(n).toLocaleString("en-US",{style:"currency",currency:"USD"}),cl=n=>n>=0?"g":"r",pc=n=>(n>=0?"+":"")+n.toFixed(2)+"%";
+const fp=n=>n>=1000?Number(n).toLocaleString("en-US",{maximumFractionDigits:2}):n>=100?n.toFixed(2):n>=10?n.toFixed(3):n.toFixed(5);
+const f1=(n,s="")=>n==null?"–":(+n).toFixed(2)+s;
+let ST=null,sym=null,acct=null,mouse=null;
+async function load(){try{const r=await fetch("/api/state",{cache:"no-store"});ST=await r.json();
+ if(!sym||!(sym in ST.prices||sym in ST.candles))sym=Object.keys(ST.markets)[0];
+ if(!acct||!ST.accounts[acct])acct=ST.leaderboard.best_overall||Object.keys(ST.accounts)[0];render()}
+ catch(e){$("upd").textContent="Can’t reach the bot server. Retrying…"}}
+function spark(el,v,w,h,col){if(v.length<2){el.innerHTML="";return}const mn=Math.min(...v),mx=Math.max(...v),r=mx-mn||1;
+ el.innerHTML='<polyline fill="none" stroke="'+col+'" stroke-width="2" points="'+v.map((y,i)=>(i/(v.length-1)*w).toFixed(1)+","+(h-2-(y-mn)/r*(h-4)).toFixed(1)).join(" ")+'"/>'}
+function render(){const s=ST,a=s.accounts[acct],lb=s.leaderboard,start=s.start_cash;
+ $("upd").textContent="Updated "+s.updated+" · bot has run "+Math.floor(s.uptime_s/3600)+"h "+Math.floor(s.uptime_s%3600/60)+"m";
+ $("tape").innerHTML=Object.keys(s.markets).map(k=>'<button data-s="'+esc(k)+'"><b><span class="dot" style="background:'+(s.status[k].ok?G:s.status[k].ok===false?R:"#8791aa")+'"></span>'+esc(k)+"</b>"+(s.prices[k]!=null?fp(s.prices[k]):"waiting…")+"</button>").join("");
+ const ret=(a.equity/start-1)*100;$("eq").textContent=usd(a.equity);
+ $("ret").innerHTML='<span class="'+cl(ret)+'">'+pc(ret)+" ("+(a.equity-start>=0?"+":"")+usd(a.equity-start)+")</span> from "+usd(start)+(a.halted?' · <span class="r">safety stop hit</span>':"");
+ $("cash").textContent="Cash "+usd(a.cash);spark($("spark"),a.curve,300,60,ret>=0?G:R);
+ $("acct").innerHTML=Object.keys(s.accounts).map(n=>'<option value="'+esc(n)+'"'+(n===acct?" selected":"")+">"+esc(n)+"</option>").join("");
+ const card=(t,b)=>"<div><b>"+(b?esc(b):"No winner yet")+'</b><span class="m">'+t+"</span></div>";
+ $("lab").innerHTML='<div class="stats">'+card("Best overall",lb.best_overall)+Object.keys(lb.best_by_market).map(k=>card("Best in "+esc(k),lb.best_by_market[k])).join("")+"</div>"+
+ '<div class="wrap"><table style="min-width:0"><tr><th>Strategy</th><th class="n">Account</th><th class="n">Trades</th></tr>'+
+ lb.contenders.slice().sort((x,y)=>y.score-x.score).map(c=>'<tr data-a="'+esc(c.name)+'"'+(c.name===acct?' class="sel"':"")+"><td>"+(c.name===lb.best_overall?"★ ":"")+esc(c.name)+'</td><td class="n '+cl(c.return_pct)+'">'+usd(s.accounts[c.name].equity)+'</td><td class="n">'+esc(c.trades)+"</td></tr>").join("")+
+ '</table></div><p class="m" style="font-size:.85rem">A strategy is crowned only after '+esc(lb.min_trades)+" trades and a profit. Click a row to view that account.</p>";
+ $("feeds").innerHTML=Object.keys(s.status).map(k=>{const t=s.status[k];return '<div><span class="dot" style="background:'+(t.ok?G:t.ok===false?R:"#8791aa")+'"></span>'+esc(k)+(t.ok?' <span class="m">last bar '+esc(t.last_bar.slice(0,16))+"</span>":t.ok===false?' <span class="r">'+esc(t.error)+"</span>":' <span class="m">starting…</span>')+"</div>"}).join("");
+ $("ct").textContent=sym;
+ const P=s.prices;
+ $("pos").innerHTML=a.positions.length?'<table><tr><th>Pair</th><th>Side</th><th class="n">Entry</th><th class="n">Now</th><th class="n">Stop</th><th class="n">Target</th><th class="n">P/L</th></tr>'+a.positions.map(p=>{const now=P[p.symbol]??p.entry,u=(now-p.entry)*p.qty;return"<tr><td>"+esc(p.symbol)+"</td><td>"+(p.qty>0?"Long":"Short")+'</td><td class="n">'+fp(p.entry)+'</td><td class="n">'+fp(now)+'</td><td class="n">'+fp(p.stop)+'</td><td class="n">'+fp(p.tp)+'</td><td class="n '+cl(u)+'">'+usd(u)+"</td></tr>"}).join("")+"</table>":'<div class="m">No open positions. The bot is waiting for a signal.</div>';
+ $("trd").innerHTML=a.trades.length?'<table><tr><th>Closed</th><th>Pair</th><th>Side</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">P/L</th><th>Why</th></tr>'+a.trades.slice().reverse().slice(0,15).map(t=>"<tr><td>"+esc(String(t.closed).slice(5,16))+"</td><td>"+esc(t.symbol)+"</td><td>"+esc(t.side)+'</td><td class="n">'+fp(t.entry)+'</td><td class="n">'+fp(t.exit)+'</td><td class="n '+cl(t.pnl)+'">'+usd(t.pnl)+"</td><td>"+esc(t.reason)+"</td></tr>").join("")+"</table>":'<div class="m">No closed trades yet. The first ones appear after the bot has run for a few hours.</div>';
+ draw()}
+const cv=$("cv"),cx=cv.getContext("2d");let W=0,H=0;
+function size(){const b=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=b.width*d;cv.height=b.height*d;cx.setTransform(d,0,0,d,0,0);W=b.width;H=b.height;draw()}
+new ResizeObserver(size).observe(cv);
+cv.onmousemove=e=>{const b=cv.getBoundingClientRect();mouse={x:e.clientX-b.left,y:e.clientY-b.top};draw()};cv.onmouseleave=()=>{mouse=null;draw()};
+function draw(){if(!W||!ST)return;const C=ST.candles[sym]||[];cx.clearRect(0,0,W,H);cx.font="11px system-ui";
+ if(!C.length){cx.fillStyle="#8791aa";cx.fillText("Waiting for price data…",12,24);return}
+ const n=C.length,pr=64,pb=18,w=W-pr,h=H-pb;let lo=Math.min(...C.map(c=>c[3])),hi=Math.max(...C.map(c=>c[2]));const pd=(hi-lo)*.06||1;lo-=pd;hi+=pd;
+ const Y=v=>h-(v-lo)/(hi-lo)*h,st=w/n,X=i=>i*st+st/2;
+ for(let g=0;g<=4;g++){const v=lo+(hi-lo)*g/4,y=Y(v);cx.strokeStyle="#1c2234";cx.beginPath();cx.moveTo(0,y);cx.lineTo(w,y);cx.stroke();cx.fillStyle="#8791aa";cx.fillText(fp(v),w+6,y+4)}
+ C.forEach((c,i)=>{const up=c[4]>=c[1];cx.strokeStyle=cx.fillStyle=up?G:R;cx.beginPath();cx.moveTo(X(i),Y(c[2]));cx.lineTo(X(i),Y(c[3]));cx.stroke();cx.fillRect(X(i)-st*.35,Math.min(Y(c[1]),Y(c[4])),st*.7,Math.max(1,Math.abs(Y(c[1])-Y(c[4]))))});
+ ST.accounts[acct].positions.filter(p=>p.symbol===sym).forEach(p=>[[p.entry,"#8791aa"],[p.stop,R],[p.tp,G]].forEach(([v,col])=>{if(v<lo||v>hi)return;cx.strokeStyle=col;cx.setLineDash([2,4]);cx.beginPath();cx.moveTo(0,Y(v));cx.lineTo(w,Y(v));cx.stroke();cx.setLineDash([])}));
+ let ro=sym+(ST.prices[sym]!=null?"  last "+fp(ST.prices[sym]):"");
+ if(mouse&&mouse.x<w){const i=Math.max(0,Math.min(n-1,Math.floor(mouse.x/st))),c=C[i];cx.strokeStyle="#8791aa88";cx.setLineDash([3,3]);cx.beginPath();cx.moveTo(X(i),0);cx.lineTo(X(i),h);cx.stroke();cx.setLineDash([]);
+  ro=new Date(c[0]*1e3).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+"   O "+fp(c[1])+"  H "+fp(c[2])+"  L "+fp(c[3])+"  C "+fp(c[4])}
+ $("ro").textContent=ro}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-s]");if(b){sym=b.dataset.s;render()}const r=e.target.closest("[data-a]");if(r){acct=r.dataset.a;render()}});
+$("acct").onchange=e=>{acct=e.target.value;render()};
+load();setInterval(load,15000);
+</script>
+</body>
+</html>
