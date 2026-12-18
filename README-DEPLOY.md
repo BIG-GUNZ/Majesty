@@ -21,8 +21,10 @@ You open one link on any device. The bot keeps trading while your computer is of
   Paid plans (from about $7/month) can add a disk that keeps it. Note your results before you go to bed.
 - **Forex data can fail.** Yahoo often blocks cloud servers. If the forex rows under "Data feeds" show a red
   dot, crypto still trades normally. Tell me and I'll switch forex to a different data source.
-- **Crypto data comes from Kraken.** If it shows red, the server's region may be blocked: in Render
-  settings choose another region.
+- **Crypto data comes from Kraken** and forex from Yahoo, both fetched directly (no heavy libraries).
+  If a feed shows red, the error text next to it says why.
+- **Updating the app:** unzip the new version and drag everything into your GitHub repo again
+  (Add file > Upload files), then Commit. Render redeploys by itself.
 - Paper money only. Nothing here can place real trades.
 
 ## Run it on your own computer instead

@@ -8,7 +8,9 @@ cfg = yaml.safe_load(open(os.environ.get("CONFIG", "config.yaml")))
 data_dir = os.environ.get("DATA_DIR", "data")
 cfg["arena"]["state_file"] = os.path.join(data_dir, "arena_state.json")
 svc = Service(cfg)
-threading.Thread(target=svc.loop, daemon=True).start()
+svc.thread = threading.Thread(target=svc.loop, daemon=True)
+svc.thread.start()
+logging.getLogger('bot').info('Bot thread started')
 
 app = Flask(__name__, static_folder="static")
 
